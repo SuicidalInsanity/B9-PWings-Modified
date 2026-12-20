@@ -899,6 +899,7 @@ namespace WingProcedural
             StartCoroutine(SetupReorderedForFlight()); // does all setup neccesary for flight
             isStarted = true;
             GameEvents.onGameSceneLoadRequested.Add(OnSceneSwitch);
+            GameEvents.onVesselDestroy.Add(OnVesselDestroyedEvent);
         }
         public List<WingProcedural> procws;
         /// <summary>
@@ -944,6 +945,7 @@ namespace WingProcedural
 
         // unnecesary save/load. config is static so it will be initialised as you pass through the space center, and there is no way to change options in the editor scene
         // may resolve errors reported by Hodo
+        /*
         public override void OnSave(ConfigNode node)
         {
             // try...catch block for a method that just loves to throw and kill the onsave callback chain (there's nothing throwing there atm, doesn't mean it will always be the way)
@@ -955,11 +957,11 @@ namespace WingProcedural
                 {
                     DebugLogWithID("OnSave", "Invoked");
                 }
-                foreach (VesselStatus v in vesselList)
+                foreach (var kvp in vesselList)
                 {
-                    if (v.vessel == vessel)
+                    if (kvp.Key == vessel.GetInstanceID())
                     {
-                        v.isUpdated = false;
+                        kvp.Value = false;
                     }
                 }
             }
@@ -978,11 +980,12 @@ namespace WingProcedural
                 DebugLogWithID("OnLoad", "Invoked");
             }
         }
-
+        */
         public void OnDestroy()
         {
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneSwitch);
             GameEvents.onEditorPartEvent.Remove(OnEditorPartEvent);
+            GameEvents.onVesselDestroy.Remove(OnVesselDestroyedEvent);
         }
 
         public void CalcBase(int fieldID) //Calculate Geometry from angle ,originally by Rynco Lee modified by tetraflon, higher precision is required for angle calculations thus use Math double
@@ -1331,8 +1334,17 @@ namespace WingProcedural
         {
             isStarted = false; // fixes annoying nullrefs when switching scenes and things haven't been destroyed yet
             editorCam = null;
+            vesselList.Clear(); //fix memory leak from Vessel accumulation over long play sessions
         }
-
+        public void OnVesselDestroyedEvent(Vessel v)
+        {
+            if (v is null) return;
+            int vID = v.GetInstanceID();
+            if (vesselList.ContainsKey(vID))
+            {
+                vesselList.Remove(vID); //clean list of destroyed vessels to prevent memleak
+            }
+        }
         /// <summary>
         /// called by Start routines of editor and flight scenes
         /// </summary>
@@ -1366,7 +1378,7 @@ namespace WingProcedural
             SetupMeshFilters();
             SetupMeshReferences();
             ReportOnMeshReferences();
-			if (ApplyLegacyTextures())
+			//if (ApplyLegacyTextures())
 			{
 				UpdateMaterials();
 			}
@@ -1604,6 +1616,8 @@ namespace WingProcedural
                 //correction for asymetric edges to get them to mirror properly - 7 -> 8, 8- > 7, 9- > 10, and 10- > 9 for the bevel and half-round edges
                 int edgeMeshLeadingInt = wingEdgeTypeLeadingInt;
                 int edgeMeshTrailingInt = wingEdgeTypeTrailingInt;
+                //if splitting wings into 2 smaller parts to fix exporter jank, will need to have method to ID which edges need mirroring
+                //KSPField string of ints for the mirrored edge types?
                 if ((wingEdgeTypeLeadingInt == 9 || wingEdgeTypeLeadingInt == 11 || wingEdgeTypeLeadingInt == 13) && isMirrored)
                 {
                     edgeMeshLeadingInt += 1;
@@ -2437,6 +2451,10 @@ namespace WingProcedural
                         SetMaterial(meshFiltersCtrlEdge[i], materialLayeredEdge);
                     }
                 }
+                if (HighLogic.CurrentGame.Parameters.CustomParams<WPDebug>().logUpdateMaterials)
+                {
+                    DebugLogWithID("UpdateMaterials", "Material application complete");
+                }
             }
             else if (HighLogic.CurrentGame.Parameters.CustomParams<WPDebug>().logUpdateMaterials)
             {
@@ -2488,6 +2506,10 @@ namespace WingProcedural
             {
                 DebugLogWithID("SetMaterialReferences", "Edge textures not found");
             }
+            if (HighLogic.CurrentGame.Parameters.CustomParams<WPDebug>().logUpdateMaterials)
+            {
+                DebugLogWithID("UpdateMaterials", "Material creation complete");
+            }
         }
 
         private void SetMaterial(MeshFilter target, Material material)
@@ -2537,35 +2559,21 @@ namespace WingProcedural
 
         #region Aero
 
-        public class VesselStatus
-        {
-            public Vessel vessel = null;
-            public bool isUpdated = false;
-
-            public VesselStatus(Vessel v, bool state)
-            {
-                vessel = v;
-                isUpdated = state;
-            }
-        }
-
-        public static List<VesselStatus> vesselList = new List<VesselStatus>();
+        public static Dictionary<int, bool> vesselList = new Dictionary<int, bool>();
 
         // Delayed aero value setup
         // Must be run after all geometry setups, otherwise FAR checks will be done before surrounding parts take shape, producing incorrect results
         public IEnumerator SetupReorderedForFlight()
         {
             // First we need to determine whether the vessel this part is attached to is included into the status list
-            // If it's included, we need to fetch it's index in that list
+            // If it's included, we need to fetch its index in that list
 
             bool vesselListInclusive = false;
-            int vesselID = vessel.GetInstanceID();
-            int vesselStatusIndex = 0;
-            int vesselListCount = vesselList.Count;
+            int vesselID = vessel.GetInstanceID();            
 
-            for (int i = 0; i < vesselListCount; ++i)
+            foreach (var kvp in vesselList)
             {
-                if (vesselList[i].vessel.GetInstanceID() == vesselID)
+                if (kvp.Key == vesselID)
                 {
                     if (HighLogic.CurrentGame.Parameters.CustomParams<WPDebug>().logFlightSetup)
                     {
@@ -2573,7 +2581,6 @@ namespace WingProcedural
                     }
 
                     vesselListInclusive = true;
-                    vesselStatusIndex = i;
                 }
             }
 
@@ -2587,21 +2594,19 @@ namespace WingProcedural
                     DebugLogWithID("SetupReorderedForFlight", "Vessel " + vesselID + " was not found in the status list, adding it");
                 }
 
-                vesselList.Add(new VesselStatus(vessel, false));
-                vesselStatusIndex = vesselList.Count - 1;
+                vesselList.Add(vesselID, false);
             }
 
             // Using the index for the status list we obtained, we check whether it was updated yet
             // So that only one part can run the following part
-
-            if (!vesselList[vesselStatusIndex].isUpdated)
+            if(!vesselList[vesselID])
             {
                 if (HighLogic.CurrentGame.Parameters.CustomParams<WPDebug>().logFlightSetup)
                 {
                     DebugLogWithID("SetupReorderedForFlight", "Vessel " + vesselID + " was not updated yet (this message should only appear once)");
                 }
 
-                vesselList[vesselStatusIndex].isUpdated = true;
+                vesselList[vesselID] = true;
                 List<WingProcedural> moduleList = new List<WingProcedural>();
 
                 // First we get a list of all relevant parts in the vessel

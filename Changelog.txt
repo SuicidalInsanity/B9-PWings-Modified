@@ -126,4 +126,6 @@ ChangeLog
 	-Fix Control Surface dimensions being clamped when 'Clamp Wing Max Dimensions' is disabled, and vice-versa.
 	-Deferred-compliant shaders are now only loaded if Deferred is installed, to fix some outstanding lighting issues with non-Deferred installs.
 0.47.4
-	-Fix Structural PWings resetting to default dragcubes on launch, causing far more drag than they should have
+	-Fix Structural PWings resetting to default dragcubes on launch, causing far more drag than they should have.
+0.47.5
+	-Fix memory leak.
