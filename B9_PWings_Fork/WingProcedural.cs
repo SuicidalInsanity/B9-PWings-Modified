@@ -945,7 +945,7 @@ namespace WingProcedural
 
         // unnecesary save/load. config is static so it will be initialised as you pass through the space center, and there is no way to change options in the editor scene
         // may resolve errors reported by Hodo
-        /*
+
         public override void OnSave(ConfigNode node)
         {
             // try...catch block for a method that just loves to throw and kill the onsave callback chain (there's nothing throwing there atm, doesn't mean it will always be the way)
@@ -957,12 +957,11 @@ namespace WingProcedural
                 {
                     DebugLogWithID("OnSave", "Invoked");
                 }
-                foreach (var kvp in vesselList)
+                if (vessel != null)
                 {
-                    if (kvp.Key == vessel.GetInstanceID())
-                    {
-                        kvp.Value = false;
-                    }
+                    int vID = vessel.GetInstanceID();
+                    if (vesselList.ContainsKey(vID))
+                        vesselList[vID] = false;
                 }
             }
             catch
@@ -980,7 +979,7 @@ namespace WingProcedural
                 DebugLogWithID("OnLoad", "Invoked");
             }
         }
-        */
+
         public void OnDestroy()
         {
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneSwitch);
